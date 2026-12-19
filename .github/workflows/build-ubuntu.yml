@@ -1,0 +1,198 @@
+name: Build Ubuntu
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-ubuntu-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Ubuntu ${{ matrix.version }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-22.04
+            version: "22.04"
+          - runner: ubuntu-24.04
+            version: "24.04"
+          - runner: ubuntu-26.04
+            version: "26.04"
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential \
+            gettext \
+            gir1.2-adw-1 \
+            gir1.2-glib-2.0 \
+            gir1.2-gtk-4.0 \
+            libadwaita-1-dev \
+            libbz2-dev \
+            libglib2.0-dev-bin \
+            libgtk-4-dev \
+            libwayland-bin \
+            libwayland-dev \
+            libx11-dev \
+            libxcursor-dev \
+            libxext-dev \
+            libxi-dev \
+            libxinerama-dev \
+            libxkbcommon-dev \
+            libxrandr-dev \
+            libxml2-utils \
+            meson \
+            ninja-build \
+            pkg-config \
+            python3-gi \
+            wayland-protocols
+
+      - name: Install blueprint-compiler
+        env:
+          BP_VERSION: 0.20.4
+        run: |
+          set -euo pipefail
+          tarball="blueprint-compiler-${BP_VERSION}.tar.xz"
+          base_url="https://download.gnome.org/sources/blueprint-compiler/${BP_VERSION%.*}"
+          src_dir="${RUNNER_TEMP}/blueprint-compiler-src"
+          build_dir="${RUNNER_TEMP}/blueprint-compiler-build"
+          prefix="${RUNNER_TEMP}/blueprint-compiler-prefix"
+
+          curl -fsSL -o "${RUNNER_TEMP}/${tarball}" "${base_url}/${tarball}"
+          mkdir -p "${src_dir}"
+          tar -xJf "${RUNNER_TEMP}/${tarball}" -C "${src_dir}" --strip-components=1
+
+          if apt-cache show libgtk4-layer-shell-dev >/dev/null 2>&1; then
+            sudo apt-get install -y --no-install-recommends libgtk4-layer-shell-dev
+          fi
+
+          meson setup "${build_dir}" "${src_dir}" \
+            --prefix="${prefix}" \
+            --libdir=lib \
+            -Ddocs=false
+          meson compile -C "${build_dir}"
+          meson install -C "${build_dir}"
+          echo "${prefix}/bin" >> "${GITHUB_PATH}"
+          "${prefix}/bin/blueprint-compiler" --version
+
+      - name: Setup Zig
+        uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        with:
+          version: 0.17.1
+          cache-key: ubuntu-${{ matrix.version }}
+          cache-size-limit: 8192
+
+      - name: Show build environment
+        run: |
+          . /etc/os-release
+          echo "${PRETTY_NAME}"
+          pkg-config --modversion gtk4 libadwaita-1
+          zig version
+          blueprint-compiler --version
+
+      - name: Build Ghostty
+        run: |
+          set -euo pipefail
+          . /etc/os-release
+
+          # Ubuntu ships libbz2.so, but Ghostty links against bzip2 as
+          # requested by freetype's pkg-config file. Provide the same
+          # linker-script redirect used by the snap and flatpak builds.
+          mkdir -p bzip2-redirect/lib
+          printf 'INPUT(libbz2.so)\n' > bzip2-redirect/lib/libbzip2.so
+
+          layer_shell_args=()
+          if ! pkg-config --exists gtk4-layer-shell-0; then
+            layer_shell_args+=(-fno-sys=gtk4-layer-shell)
+          fi
+
+          rm -rf pkgroot
+          DESTDIR="${PWD}/pkgroot" zig build \
+            --search-prefix "${PWD}/bzip2-redirect" \
+            --prefix /usr \
+            -Doptimize=ReleaseFast \
+            -Dcpu=baseline \
+            -Dstrip=true \
+            -Dinstalled-exe-path=/usr/bin/ghostty \
+            -Dgtk-x11=true \
+            -Dgtk-wayland=true \
+            "${layer_shell_args[@]}"
+
+          ./pkgroot/usr/bin/ghostty +version
+
+      - name: Package
+        id: package
+        run: |
+          set -euo pipefail
+          . /etc/os-release
+
+          version="$(sed -n 's/^[[:space:]]*\.version = "\(.*\)",$/\1/p' build.zig.zon | head -n 1)"
+          deb_version="${version//-/\~}+ubuntu${VERSION_ID}"
+          arch="$(dpkg --print-architecture)"
+          distro_id="${ID}${VERSION_ID}"
+          deb_name="ghostty_${deb_version}_${arch}.deb"
+          tarball_name="ghostty-${version}-${distro_id}-${arch}.tar.gz"
+
+          mkdir -p dist debian
+
+          # Let dpkg compute the runtime dependencies from the installed
+          # binary instead of hardcoding package names that vary by release.
+          cat > debian/control <<EOF
+          Source: ghostty
+          Section: utils
+          Priority: optional
+          Maintainer: Ghostty Builder <ghostty-build@localhost>
+          Standards-Version: 4.6.2
+          Rules-Requires-Root: no
+
+          Package: ghostty
+          Architecture: any
+          Depends: \${shlibs:Depends}
+          Description: Fast, feature-rich, cross-platform terminal emulator
+           Ghostty is a terminal emulator that differentiates itself by being fast,
+           feature-rich, and native.
+          EOF
+
+          shlib_depends="$(dpkg-shlibdeps -O pkgroot/usr/bin/ghostty | sed -e 's/^shlibs:Depends=//')"
+          installed_size="$(du -sk pkgroot/usr | cut -f1)"
+
+          mkdir -p pkgroot/DEBIAN
+          cat > pkgroot/DEBIAN/control <<EOF
+          Package: ghostty
+          Version: ${deb_version}
+          Section: utils
+          Priority: optional
+          Architecture: ${arch}
+          Installed-Size: ${installed_size}
+          Maintainer: Ghostty Builder <ghostty-build@localhost>
+          Depends: ${shlib_depends}
+          Description: Fast, feature-rich, cross-platform terminal emulator
+           Ghostty is a terminal emulator that differentiates itself by being fast,
+           feature-rich, and native.
+          EOF
+
+          find pkgroot -type d -exec chmod 0755 {} +
+          dpkg-deb --root-owner-group --build pkgroot "dist/${deb_name}"
+          tar --exclude='./DEBIAN' -C pkgroot -czf "dist/${tarball_name}" .
+
+          echo "deb_name=${deb_name}" >> "${GITHUB_OUTPUT}"
+          echo "tarball_name=${tarball_name}" >> "${GITHUB_OUTPUT}"
+          ls -lh dist
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ghostty-ubuntu-${{ matrix.version }}
+          path: dist/*
+          if-no-files-found: error
