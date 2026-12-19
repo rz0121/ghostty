@@ -15,6 +15,7 @@ jobs:
     name: Ubuntu ${{ matrix.version }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
+    continue-on-error: ${{ matrix.version != '26.04' }}
     strategy:
       fail-fast: false
       matrix:
@@ -57,6 +58,26 @@ jobs:
             pkg-config \
             python3-gi \
             wayland-protocols
+
+      - name: Check distro requirements
+        run: |
+          set -euo pipefail
+          gtk_version="$(pkg-config --modversion gtk4)"
+          adw_version="$(pkg-config --modversion libadwaita-1)"
+          echo "GTK ${gtk_version}, libadwaita ${adw_version}"
+          python3 - "${gtk_version}" "${adw_version}" <<'PY'
+          import sys
+
+          def version(value):
+              return tuple(int(part) for part in value.split(".")[:2])
+
+          gtk, adwaita = map(version, sys.argv[1:3])
+          if gtk < (4, 18) or adwaita < (1, 7):
+              raise SystemExit(
+                  "Ghostty requires GTK >= 4.18 and libadwaita >= 1.7; "
+                  f"found GTK {sys.argv[1]} and libadwaita {sys.argv[2]}."
+              )
+          PY
 
       - name: Install blueprint-compiler
         env:
@@ -144,7 +165,7 @@ jobs:
           deb_name="ghostty_${deb_version}_${arch}.deb"
           tarball_name="ghostty-${version}-${distro_id}-${arch}.tar.gz"
 
-          mkdir -p dist debian
+          mkdir -p artifacts debian
 
           # Let dpkg compute the runtime dependencies from the installed
           # binary instead of hardcoding package names that vary by release.
@@ -183,16 +204,16 @@ jobs:
           EOF
 
           find pkgroot -type d -exec chmod 0755 {} +
-          dpkg-deb --root-owner-group --build pkgroot "dist/${deb_name}"
-          tar --exclude='./DEBIAN' -C pkgroot -czf "dist/${tarball_name}" .
+          dpkg-deb --root-owner-group --build pkgroot "artifacts/${deb_name}"
+          tar --exclude='./DEBIAN' -C pkgroot -czf "artifacts/${tarball_name}" .
 
           echo "deb_name=${deb_name}" >> "${GITHUB_OUTPUT}"
           echo "tarball_name=${tarball_name}" >> "${GITHUB_OUTPUT}"
-          ls -lh dist
+          ls -lh artifacts
 
       - name: Upload artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ghostty-ubuntu-${{ matrix.version }}
-          path: dist/*
+          path: artifacts/*
           if-no-files-found: error
