@@ -76,6 +76,7 @@ jobs:
             -Ddocs=false
           meson compile -C "${build_dir}"
           meson install -C "${build_dir}"
+          sed -i '1s|.*|#!/usr/bin/python3|' "${prefix}/bin/blueprint-compiler"
           echo "${prefix}/bin" >> "${GITHUB_PATH}"
           "${prefix}/bin/blueprint-compiler" --version
 
@@ -235,6 +236,7 @@ jobs:
             -Ddocs=false
           meson compile -C "${build_dir}"
           meson install -C "${build_dir}"
+          sed -i '1s|.*|#!/usr/bin/python3|' "${prefix}/bin/blueprint-compiler"
           echo "${prefix}/bin" >> "${GITHUB_PATH}"
           "${prefix}/bin/blueprint-compiler" --version
 
