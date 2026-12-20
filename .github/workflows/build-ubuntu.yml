@@ -124,7 +124,7 @@ jobs:
           . /etc/os-release
 
           version="$(sed -n 's/^[[:space:]]*\.version = "\(.*\)",$/\1/p' build.zig.zon | head -n 1)"
-          deb_version="${version//-/\~}+ubuntu${VERSION_ID}"
+          deb_version="${version//-/\~}+ubuntu${VERSION_ID}+git${GITHUB_SHA:0:7}"
           arch="$(dpkg --print-architecture)"
           distro_id="${ID}${VERSION_ID}"
           deb_name="ghostty_${deb_version}_${arch}.deb"
@@ -351,7 +351,7 @@ jobs:
           . /etc/os-release
 
           version="$(sed -n 's/^[[:space:]]*\.version = "\(.*\)",$/\1/p' build.zig.zon | head -n 1)"
-          deb_version="${version//-/\~}+ubuntu${VERSION_ID}"
+          deb_version="${version//-/\~}+ubuntu${VERSION_ID}+git${GITHUB_SHA:0:7}"
           arch="$(dpkg --print-architecture)"
           deb_name="ghostty_${deb_version}_${arch}.deb"
 
@@ -366,6 +366,10 @@ jobs:
               share/vala share/gir-1.0 lib/cmake lib/pkgconfig
             find lib -maxdepth 3 -name '*.a' -delete
             find bin -mindepth 1 -maxdepth 1 ! -name ghostty -exec rm -rf {} +
+            # Use the host's GLVND/Mesa stack; mixing the bundled one with
+            # system Mesa drivers breaks GTK/Epoxy GL context creation.
+            rm -f lib/libEGL.so* lib/libGL.so* lib/libGLX.so* lib/libGLdispatch.so* \
+              lib/libGLES*.so* lib/libOpenGL.so*
           )
 
           # Integrate the bundled app with the system desktop.
@@ -399,7 +403,7 @@ jobs:
           Architecture: ${arch}
           Installed-Size: ${installed_size}
           Maintainer: Ghostty Builder <ghostty-build@localhost>
-          Depends: libc6 (>= 2.35), libegl1, libegl-mesa0, libgl1, libgl1-mesa-dri, libglx-mesa0
+          Depends: libc6 (>= 2.35), libegl1, libegl-mesa0, libgl1, libgl1-mesa-dri, libglvnd0, libglx0, libglx-mesa0
           Description: Fast, feature-rich, cross-platform terminal emulator
            Ghostty is a terminal emulator that differentiates itself by being fast,
            feature-rich, and native. This package bundles newer GTK and libadwaita
