@@ -352,8 +352,17 @@ jobs:
 
           test "$(command -v tic)" = "/usr/bin/tic"
           /opt/ghostty/bin/ghostty +version
-          test -f /opt/ghostty/share/terminfo/x/xterm-ghostty
-          /opt/ghostty/bin/ghostty +list-themes | grep -q 'Catppuccin Mocha'
+
+          # Zig's build cache may reuse a terminfo output created by conda's
+          # tic (hex directories such as 78/). Ensure the standard x/ path
+          # exists so Ghostty detects its resources directory.
+          if [ ! -f /opt/ghostty/share/terminfo/x/xterm-ghostty ]; then
+            mkdir -p /opt/ghostty/share/terminfo/x
+            cp /opt/ghostty/share/terminfo/78/xterm-ghostty \
+              /opt/ghostty/share/terminfo/x/xterm-ghostty
+          fi
+          ls -l /opt/ghostty/share/terminfo/x/xterm-ghostty
+          /opt/ghostty/bin/ghostty +list-themes | grep -F 'Catppuccin Mocha'
 
       - name: Package
         run: |
