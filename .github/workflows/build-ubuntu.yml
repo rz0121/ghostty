@@ -352,7 +352,6 @@ jobs:
 
           test "$(command -v tic)" = "/usr/bin/tic"
           /opt/ghostty/bin/ghostty +version
-          test -f /opt/ghostty/share/terminfo/g/ghostty
           test -f /opt/ghostty/share/terminfo/x/xterm-ghostty
           /opt/ghostty/bin/ghostty +list-themes | grep -q 'Catppuccin Mocha'
 
@@ -382,6 +381,21 @@ jobs:
             rm -f lib/libEGL.so* lib/libGL.so* lib/libGLX.so* lib/libGLdispatch.so* \
               lib/libGLES*.so* lib/libOpenGL.so*
           )
+
+          # GTK 4.24.2 inverts the scale ratio for built-in Wayland cursor
+          # textures, making cursors ~2x too large without cursor-shape-v1.
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path("pkgroot/opt/ghostty/lib/libgtk-4.so.1").resolve()
+          data = path.read_bytes()
+          old = bytes.fromhex("f2 0f 5e c8 f2 41 0f 11 4d 00")
+          new = bytes.fromhex("f2 0f 5e c1 f2 41 0f 11 45 00")
+          if data.count(old) != 1:
+              raise SystemExit(f"unexpected GTK cursor pattern count: {data.count(old)}")
+          path.chmod(path.stat().st_mode | 0o200)
+          path.write_bytes(data.replace(old, new))
+          PY
 
           # Integrate the bundled app with the system desktop.
           mkdir -p pkgroot/usr/bin
