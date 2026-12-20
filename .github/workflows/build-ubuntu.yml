@@ -188,8 +188,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: ubuntu-22.04
-            version: "22.04"
           - runner: ubuntu-24.04
             version: "24.04"
     steps:
