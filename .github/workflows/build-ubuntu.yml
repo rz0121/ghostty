@@ -267,11 +267,13 @@ jobs:
             adwaita-icon-theme \
             cairo \
             epoxy \
+            expat \
             fontconfig \
             fonts-conda-ecosystem \
             freetype \
             gdk-pixbuf \
             glib \
+            graphite2 \
             gst-plugins-base \
             gst-plugins-good \
             gstreamer \
@@ -280,18 +282,27 @@ jobs:
             harfbuzz \
             libadwaita \
             libegl-devel \
+            libffi \
             libgl-devel \
             libglvnd \
             libgraphene \
+            libjpeg-turbo \
             libpng \
+            libtiff \
+            libxcb \
             libxkbcommon \
+            libxml2 \
             pango \
+            pcre2 \
+            pixman \
+            vulkan-headers \
             wayland \
             xorg-libx11 \
             xorg-libxcursor \
             xorg-libxext \
             xorg-libxi \
             xorg-libxrandr \
+            xorg-libxrender \
             zlib
 
           # Zig 0.17's pkg-config parser rejects these C flags.
