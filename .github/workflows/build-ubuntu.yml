@@ -126,8 +126,9 @@ jobs:
           # by Ghostty's resource-directory detection.
           build_tools="${RUNNER_TEMP}/build-tools/bin"
           mkdir -p "${build_tools}"
-          for tool in glib-compile-resources glib-compile-schemas glib-mkenums \
-            glib-genmarshal wayland-scanner; do
+          for tool in gdbus-codegen gio-querymodules glib-compile-resources \
+            glib-compile-schemas glib-genmarshal glib-gettextize glib-mkenums \
+            gobject-query wayland-scanner; do
             if [ -x "/opt/ghostty/bin/${tool}" ]; then
               ln -sf "/opt/ghostty/bin/${tool}" "${build_tools}/${tool}"
             fi
