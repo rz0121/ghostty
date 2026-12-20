@@ -205,40 +205,9 @@ jobs:
             ca-certificates \
             curl \
             gettext \
-            gir1.2-adw-1 \
-            gir1.2-glib-2.0 \
-            gir1.2-gtk-4.0 \
             libxml2-utils \
-            meson \
-            ninja-build \
             pkg-config \
-            python3-gi \
             xz-utils
-
-      - name: Install blueprint-compiler
-        env:
-          BP_VERSION: 0.20.4
-        run: |
-          set -euo pipefail
-          tarball="blueprint-compiler-${BP_VERSION}.tar.xz"
-          base_url="https://download.gnome.org/sources/blueprint-compiler/${BP_VERSION%.*}"
-          src_dir="${RUNNER_TEMP}/blueprint-compiler-src"
-          build_dir="${RUNNER_TEMP}/blueprint-compiler-build"
-          prefix="${RUNNER_TEMP}/blueprint-compiler-prefix"
-
-          curl -fsSL -o "${RUNNER_TEMP}/${tarball}" "${base_url}/${tarball}"
-          mkdir -p "${src_dir}"
-          tar -xJf "${RUNNER_TEMP}/${tarball}" -C "${src_dir}" --strip-components=1
-
-          meson setup "${build_dir}" "${src_dir}" \
-            --prefix="${prefix}" \
-            --libdir=lib \
-            -Ddocs=false
-          meson compile -C "${build_dir}"
-          meson install -C "${build_dir}"
-          sed -i '1s|.*|#!/usr/bin/python3|' "${prefix}/bin/blueprint-compiler"
-          echo "${prefix}/bin" >> "${GITHUB_PATH}"
-          "${prefix}/bin/blueprint-compiler" --version
 
       - name: Setup Zig
         uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
@@ -295,6 +264,7 @@ jobs:
             pango \
             pcre2 \
             pixman \
+            pygobject \
             vulkan-headers \
             wayland \
             xorg-libx11 \
@@ -314,6 +284,29 @@ jobs:
           fi
 
           echo /opt/ghostty/bin >> "${GITHUB_PATH}"
+
+          # Use blueprint-compiler 0.22 with the bundled PyGObject/GIR stack.
+          bp_version=0.22.2
+          tarball="blueprint-compiler-${bp_version}.tar.xz"
+          src_dir="${RUNNER_TEMP}/blueprint-compiler-src"
+          prefix="${RUNNER_TEMP}/blueprint-compiler-prefix"
+          mkdir -p "${src_dir}" "${prefix}/bin" "${prefix}/share"
+          curl -fsSL -o "${RUNNER_TEMP}/${tarball}" \
+            "https://download.gnome.org/sources/blueprint-compiler/${bp_version%.*}/${tarball}"
+          tar -xJf "${RUNNER_TEMP}/${tarball}" -C "${src_dir}" --strip-components=1
+          cp -a "${src_dir}/blueprintcompiler" "${prefix}/share/blueprintcompiler"
+          printf 'VERSION = "%s"\nDATADIR = ""\n' "${bp_version}" \
+            > "${prefix}/share/blueprintcompiler/config.py"
+          cat > "${prefix}/bin/blueprint-compiler" <<EOF
+          #!/opt/ghostty/bin/python3
+          import sys
+          sys.path.insert(0, "${prefix}/share")
+          from blueprintcompiler import main
+          sys.exit(main.main())
+          EOF
+          chmod +x "${prefix}/bin/blueprint-compiler"
+          echo "${prefix}/bin" >> "${GITHUB_PATH}"
+          "${prefix}/bin/blueprint-compiler" --version
 
       - name: Show build environment
         env:
