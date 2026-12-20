@@ -38,6 +38,7 @@ jobs:
             meson \
             ncurses-bin \
             ninja-build \
+            patchelf \
             pkg-config \
             xz-utils
 
@@ -194,6 +195,16 @@ jobs:
             -Dexamples=false -Ddocumentation=false
           meson compile -C "${work}/adw-build"
           meson install -C "${work}/adw-build"
+
+          # Meson-built libraries have no RPATH; point them at the bundled
+          # prefix so transitive dependencies resolve like the conda ones.
+          find /opt/ghostty/lib -maxdepth 1 -type f \
+            \( -name 'libgtk-4.so.1.*' -o -name 'libadwaita-1.so.0.*' \) \
+            -exec patchelf --set-rpath /opt/ghostty/lib {} +
+          if [ -d /opt/ghostty/lib/gtk-4.0 ]; then
+            find /opt/ghostty/lib/gtk-4.0 -type f -name '*.so' \
+              -exec patchelf --set-rpath /opt/ghostty/lib {} +
+          fi
 
       - name: Show build environment
         env:
