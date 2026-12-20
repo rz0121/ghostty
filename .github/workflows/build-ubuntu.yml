@@ -204,6 +204,7 @@ jobs:
             curl \
             gettext \
             libxml2-utils \
+            ncurses-bin \
             pkg-config \
             xz-utils
 
@@ -281,7 +282,13 @@ jobs:
             sed -i 's/-Wl,--export-dynamic//g' /opt/ghostty/lib/pkgconfig/gmodule-2.0.pc
           fi
 
-          echo /opt/ghostty/bin >> "${GITHUB_PATH}"
+          # Expose only the bundled build tool we need; use the host's tic so
+          # the terminfo database uses the standard g/ and x/ layout expected
+          # by Ghostty's resource-directory detection.
+          build_tools="${RUNNER_TEMP}/build-tools/bin"
+          mkdir -p "${build_tools}"
+          ln -sf /opt/ghostty/bin/glib-compile-resources "${build_tools}/glib-compile-resources"
+          echo "${build_tools}" >> "${GITHUB_PATH}"
 
           # Use blueprint-compiler 0.22 with the bundled PyGObject/GIR stack.
           bp_version=0.22.2
@@ -343,7 +350,11 @@ jobs:
             -Dgtk-x11=true \
             -Dgtk-wayland=true
 
+          test "$(command -v tic)" = "/usr/bin/tic"
           /opt/ghostty/bin/ghostty +version
+          test -f /opt/ghostty/share/terminfo/g/ghostty
+          test -f /opt/ghostty/share/terminfo/x/xterm-ghostty
+          /opt/ghostty/bin/ghostty +list-themes | grep -q 'Catppuccin Mocha'
 
       - name: Package
         run: |
