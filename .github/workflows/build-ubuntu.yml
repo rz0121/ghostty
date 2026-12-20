@@ -11,19 +11,14 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build:
-    name: Ubuntu ${{ matrix.version }}
+  native:
+    name: Ubuntu ${{ matrix.version }} (native)
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
-    continue-on-error: ${{ matrix.version != '26.04' }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - runner: ubuntu-22.04
-            version: "22.04"
-          - runner: ubuntu-24.04
-            version: "24.04"
           - runner: ubuntu-26.04
             version: "26.04"
     steps:
@@ -43,6 +38,7 @@ jobs:
             libbz2-dev \
             libglib2.0-dev-bin \
             libgtk-4-dev \
+            libgtk4-layer-shell-dev \
             libwayland-bin \
             libwayland-dev \
             libx11-dev \
@@ -59,26 +55,6 @@ jobs:
             python3-gi \
             wayland-protocols
 
-      - name: Check distro requirements
-        run: |
-          set -euo pipefail
-          gtk_version="$(pkg-config --modversion gtk4)"
-          adw_version="$(pkg-config --modversion libadwaita-1)"
-          echo "GTK ${gtk_version}, libadwaita ${adw_version}"
-          python3 - "${gtk_version}" "${adw_version}" <<'PY'
-          import sys
-
-          def version(value):
-              return tuple(int(part) for part in value.split(".")[:2])
-
-          gtk, adwaita = map(version, sys.argv[1:3])
-          if gtk < (4, 18) or adwaita < (1, 7):
-              raise SystemExit(
-                  "Ghostty requires GTK >= 4.18 and libadwaita >= 1.7; "
-                  f"found GTK {sys.argv[1]} and libadwaita {sys.argv[2]}."
-              )
-          PY
-
       - name: Install blueprint-compiler
         env:
           BP_VERSION: 0.20.4
@@ -93,10 +69,6 @@ jobs:
           curl -fsSL -o "${RUNNER_TEMP}/${tarball}" "${base_url}/${tarball}"
           mkdir -p "${src_dir}"
           tar -xJf "${RUNNER_TEMP}/${tarball}" -C "${src_dir}" --strip-components=1
-
-          if apt-cache show libgtk4-layer-shell-dev >/dev/null 2>&1; then
-            sudo apt-get install -y --no-install-recommends libgtk4-layer-shell-dev
-          fi
 
           meson setup "${build_dir}" "${src_dir}" \
             --prefix="${prefix}" \
@@ -125,18 +97,12 @@ jobs:
       - name: Build Ghostty
         run: |
           set -euo pipefail
-          . /etc/os-release
 
           # Ubuntu ships libbz2.so, but Ghostty links against bzip2 as
           # requested by freetype's pkg-config file. Provide the same
           # linker-script redirect used by the snap and flatpak builds.
           mkdir -p bzip2-redirect/lib
           printf 'INPUT(libbz2.so)\n' > bzip2-redirect/lib/libbzip2.so
-
-          layer_shell_args=()
-          if ! pkg-config --exists gtk4-layer-shell-0; then
-            layer_shell_args+=(-fno-sys=gtk4-layer-shell)
-          fi
 
           rm -rf pkgroot
           DESTDIR="${PWD}/pkgroot" zig build \
@@ -147,13 +113,11 @@ jobs:
             -Dstrip=true \
             -Dinstalled-exe-path=/usr/bin/ghostty \
             -Dgtk-x11=true \
-            -Dgtk-wayland=true \
-            "${layer_shell_args[@]}"
+            -Dgtk-wayland=true
 
           ./pkgroot/usr/bin/ghostty +version
 
       - name: Package
-        id: package
         run: |
           set -euo pipefail
           . /etc/os-release
@@ -206,9 +170,241 @@ jobs:
           find pkgroot -type d -exec chmod 0755 {} +
           dpkg-deb --root-owner-group --build pkgroot "artifacts/${deb_name}"
           tar --exclude='./DEBIAN' -C pkgroot -czf "artifacts/${tarball_name}" .
+          ls -lh artifacts
 
-          echo "deb_name=${deb_name}" >> "${GITHUB_OUTPUT}"
-          echo "tarball_name=${tarball_name}" >> "${GITHUB_OUTPUT}"
+      - name: Upload artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ghostty-ubuntu-${{ matrix.version }}
+          path: artifacts/*
+          if-no-files-found: error
+
+  bundled:
+    name: Ubuntu ${{ matrix.version }} (bundled)
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-22.04
+            version: "22.04"
+          - runner: ubuntu-24.04
+            version: "24.04"
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential \
+            bzip2 \
+            ca-certificates \
+            curl \
+            gettext \
+            gir1.2-adw-1 \
+            gir1.2-glib-2.0 \
+            gir1.2-gtk-4.0 \
+            libxml2-utils \
+            meson \
+            ninja-build \
+            pkg-config \
+            python3-gi \
+            xz-utils
+
+      - name: Install blueprint-compiler
+        env:
+          BP_VERSION: 0.20.4
+        run: |
+          set -euo pipefail
+          tarball="blueprint-compiler-${BP_VERSION}.tar.xz"
+          base_url="https://download.gnome.org/sources/blueprint-compiler/${BP_VERSION%.*}"
+          src_dir="${RUNNER_TEMP}/blueprint-compiler-src"
+          build_dir="${RUNNER_TEMP}/blueprint-compiler-build"
+          prefix="${RUNNER_TEMP}/blueprint-compiler-prefix"
+
+          curl -fsSL -o "${RUNNER_TEMP}/${tarball}" "${base_url}/${tarball}"
+          mkdir -p "${src_dir}"
+          tar -xJf "${RUNNER_TEMP}/${tarball}" -C "${src_dir}" --strip-components=1
+
+          meson setup "${build_dir}" "${src_dir}" \
+            --prefix="${prefix}" \
+            --libdir=lib \
+            -Ddocs=false
+          meson compile -C "${build_dir}"
+          meson install -C "${build_dir}"
+          echo "${prefix}/bin" >> "${GITHUB_PATH}"
+          "${prefix}/bin/blueprint-compiler" --version
+
+      - name: Setup Zig
+        uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        with:
+          version: 0.17.1
+          cache-key: ubuntu-${{ matrix.version }}-bundled
+          cache-size-limit: 8192
+
+      - name: Install bundled runtime libraries
+        run: |
+          set -euo pipefail
+          mkdir -p "${RUNNER_TEMP}/micromamba"
+          curl -Ls --retry 3 https://micro.mamba.pm/api/micromamba/linux-64/latest \
+            | tar -xj -C "${RUNNER_TEMP}/micromamba" bin/micromamba
+
+          export PATH="${RUNNER_TEMP}/micromamba/bin:${PATH}"
+          echo "${RUNNER_TEMP}/micromamba/bin" >> "${GITHUB_PATH}"
+          micromamba --version
+
+          sudo mkdir -p /opt/ghostty
+          sudo chown "$(id -u):$(id -g)" /opt/ghostty
+
+          export MAMBA_ROOT_PREFIX="${RUNNER_TEMP}/mamba-root"
+          micromamba create -y -p /opt/ghostty \
+            --override-channels -c conda-forge \
+            adwaita-icon-theme \
+            cairo \
+            epoxy \
+            fontconfig \
+            fonts-conda-ecosystem \
+            freetype \
+            gdk-pixbuf \
+            glib \
+            gst-plugins-base \
+            gst-plugins-good \
+            gstreamer \
+            gtk4 \
+            gtk4-layer-shell \
+            harfbuzz \
+            libadwaita \
+            libegl-devel \
+            libgl-devel \
+            libglvnd \
+            libgraphene \
+            libpng \
+            libxkbcommon \
+            pango \
+            wayland \
+            xorg-libx11 \
+            xorg-libxcursor \
+            xorg-libxext \
+            xorg-libxi \
+            xorg-libxrandr \
+            zlib
+
+          # Zig 0.17's pkg-config parser rejects these C flags.
+          if [ -f /opt/ghostty/lib/pkgconfig/graphene-1.0.pc ]; then
+            sed -i 's/-mfpmath=sse -msse -msse2//g' /opt/ghostty/lib/pkgconfig/graphene-1.0.pc
+          fi
+          if [ -f /opt/ghostty/lib/pkgconfig/gmodule-2.0.pc ]; then
+            sed -i 's/-Wl,--export-dynamic//g' /opt/ghostty/lib/pkgconfig/gmodule-2.0.pc
+          fi
+
+          echo /opt/ghostty/bin >> "${GITHUB_PATH}"
+
+      - name: Show build environment
+        env:
+          PKG_CONFIG_PATH: /opt/ghostty/lib/pkgconfig:/opt/ghostty/share/pkgconfig
+          PKG_CONFIG_LIBDIR: /opt/ghostty/lib/pkgconfig:/opt/ghostty/share/pkgconfig
+        run: |
+          . /etc/os-release
+          echo "${PRETTY_NAME}"
+          pkg-config --modversion gtk4 libadwaita-1 gtk4-layer-shell-0
+          zig version
+          blueprint-compiler --version
+          glib-compile-resources --version 2>/dev/null || pkg-config --modversion glib-2.0
+
+      - name: Build Ghostty
+        env:
+          PKG_CONFIG_PATH: /opt/ghostty/lib/pkgconfig:/opt/ghostty/share/pkgconfig
+          PKG_CONFIG_LIBDIR: /opt/ghostty/lib/pkgconfig:/opt/ghostty/share/pkgconfig
+          GI_TYPELIB_PATH: /opt/ghostty/lib/girepository-1.0
+          GI_GIR_PATH: /opt/ghostty/share/gir-1.0
+          XDG_DATA_DIRS: /opt/ghostty/share:/usr/local/share:/usr/share
+        run: |
+          set -euo pipefail
+
+          # Conda's bzip2 provides libbz2.so but not libbzip2.so.
+          mkdir -p bzip2-redirect/lib
+          printf 'INPUT(libbz2.so)\n' > bzip2-redirect/lib/libbzip2.so
+
+          zig build \
+            --search-prefix /opt/ghostty \
+            --search-prefix "${PWD}/bzip2-redirect" \
+            --prefix /opt/ghostty \
+            -Doptimize=ReleaseFast \
+            -Dcpu=baseline \
+            -Dstrip=true \
+            -Dinstalled-exe-path=/opt/ghostty/bin/ghostty \
+            -Dgtk-x11=true \
+            -Dgtk-wayland=true
+
+          /opt/ghostty/bin/ghostty +version
+
+      - name: Package
+        run: |
+          set -euo pipefail
+          . /etc/os-release
+
+          version="$(sed -n 's/^[[:space:]]*\.version = "\(.*\)",$/\1/p' build.zig.zon | head -n 1)"
+          deb_version="${version//-/\~}+ubuntu${VERSION_ID}"
+          arch="$(dpkg --print-architecture)"
+          deb_name="ghostty_${deb_version}_${arch}.deb"
+
+          rm -rf pkgroot artifacts
+          mkdir -p pkgroot/opt artifacts
+          cp -a /opt/ghostty pkgroot/opt/ghostty
+
+          # Trim build-only pieces from the bundled runtime.
+          (
+            cd pkgroot/opt/ghostty
+            rm -rf conda-meta include share/doc share/man share/info share/gtk-doc \
+              share/vala share/gir-1.0 lib/cmake lib/pkgconfig
+            find lib -maxdepth 3 -name '*.a' -delete
+            find bin -mindepth 1 -maxdepth 1 ! -name ghostty -exec rm -rf {} +
+          )
+
+          # Integrate the bundled app with the system desktop.
+          mkdir -p pkgroot/usr/bin
+          ln -s /opt/ghostty/bin/ghostty pkgroot/usr/bin/ghostty
+          for rel in \
+            applications/com.mitchellh.ghostty.desktop \
+            dbus-1/services/com.mitchellh.ghostty.service \
+            systemd/user/app-com.mitchellh.ghostty.service \
+            bash-completion/completions/ghostty.bash \
+            fish/vendor_completions.d/ghostty.fish; do
+            if [ -e "pkgroot/opt/ghostty/share/${rel}" ]; then
+              mkdir -p "pkgroot/usr/share/$(dirname "${rel}")"
+              ln -s "/opt/ghostty/share/${rel}" "pkgroot/usr/share/${rel}"
+            fi
+          done
+          if [ -d pkgroot/opt/ghostty/share/icons ]; then
+            find pkgroot/opt/ghostty/share/icons \( -type f -o -type l \) -printf '%P\0' |
+              while IFS= read -r -d '' rel; do
+                mkdir -p "pkgroot/usr/share/icons/$(dirname "${rel}")"
+                ln -s "/opt/ghostty/share/icons/${rel}" "pkgroot/usr/share/icons/${rel}"
+              done
+          fi
+
+          installed_size="$(du -sk pkgroot | cut -f1)"
+          mkdir -p pkgroot/DEBIAN
+          cat > pkgroot/DEBIAN/control <<EOF
+          Package: ghostty
+          Version: ${deb_version}
+          Section: utils
+          Priority: optional
+          Architecture: ${arch}
+          Installed-Size: ${installed_size}
+          Maintainer: Ghostty Builder <ghostty-build@localhost>
+          Depends: libc6 (>= 2.35), libegl1, libegl-mesa0, libgl1, libgl1-mesa-dri, libglx-mesa0
+          Description: Fast, feature-rich, cross-platform terminal emulator
+           Ghostty is a terminal emulator that differentiates itself by being fast,
+           feature-rich, and native. This package bundles newer GTK and libadwaita
+           under /opt/ghostty so it can run on Ubuntu ${VERSION_ID}.
+          EOF
+
+          find pkgroot -type d -exec chmod 0755 {} +
+          dpkg-deb --root-owner-group --build pkgroot "artifacts/${deb_name}"
           ls -lh artifacts
 
       - name: Upload artifact
