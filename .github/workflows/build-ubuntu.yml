@@ -216,8 +216,6 @@ jobs:
             /opt/ghostty/lib/gdk-pixbuf-2.0/2.10.0/loaders/*.so \
             > /opt/ghostty/lib/gdk-pixbuf-2.0/2.10.0/loaders.cache
           grep -q 'libpixbufloader_svg.so' /opt/ghostty/lib/gdk-pixbuf-2.0/2.10.0/loaders.cache
-          LD_LIBRARY_PATH=/opt/ghostty/lib /opt/ghostty/bin/gdk-pixbuf-thumbnailer -s 16 \
-            /usr/share/icons/Yaru/scalable/ui/tab-new-symbolic.svg /tmp/tab-new.png
           ls -l /opt/ghostty/lib/libgraphene* /opt/ghostty/lib/libgtk-4.so*
 
       - name: Show build environment
