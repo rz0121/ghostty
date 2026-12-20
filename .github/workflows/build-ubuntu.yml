@@ -198,13 +198,18 @@ jobs:
 
           # Meson-built libraries have no RPATH; point them at the bundled
           # prefix so transitive dependencies resolve like the conda ones.
-          find /opt/ghostty/lib -maxdepth 1 -type f \
-            \( -name 'libgtk-4.so.1.*' -o -name 'libadwaita-1.so.0.*' \) \
-            -exec patchelf --set-rpath /opt/ghostty/lib {} +
+          for lib in /opt/ghostty/lib/libgtk-4.so.1 /opt/ghostty/lib/libadwaita-1.so.0; do
+            if [ -e "${lib}" ]; then
+              real="$(readlink -f "${lib}")"
+              patchelf --set-rpath /opt/ghostty/lib "${real}"
+              readelf -d "${real}" | grep -E 'RPATH|RUNPATH'
+            fi
+          done
           if [ -d /opt/ghostty/lib/gtk-4.0 ]; then
             find /opt/ghostty/lib/gtk-4.0 -type f -name '*.so' \
               -exec patchelf --set-rpath /opt/ghostty/lib {} +
           fi
+          ls -l /opt/ghostty/lib/libgraphene* /opt/ghostty/lib/libgtk-4.so*
 
       - name: Show build environment
         env:
@@ -245,6 +250,7 @@ jobs:
             -fno-sys=gtk4-layer-shell
 
           test "$(command -v tic)" = "/usr/bin/tic"
+          ls -l /opt/ghostty/lib/libgraphene* /opt/ghostty/lib/libgtk-4.so*
           /opt/ghostty/bin/ghostty +version
 
           # Zig's build cache may reuse a terminfo output created by conda's
