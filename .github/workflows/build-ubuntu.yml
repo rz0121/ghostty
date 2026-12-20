@@ -382,13 +382,12 @@ jobs:
               ln -s "/opt/ghostty/share/${rel}" "pkgroot/usr/share/${rel}"
             fi
           done
-          if [ -d pkgroot/opt/ghostty/share/icons ]; then
-            find pkgroot/opt/ghostty/share/icons \( -type f -o -type l \) -printf '%P\0' |
-              while IFS= read -r -d '' rel; do
-                mkdir -p "pkgroot/usr/share/icons/$(dirname "${rel}")"
-                ln -s "/opt/ghostty/share/icons/${rel}" "pkgroot/usr/share/icons/${rel}"
-              done
-          fi
+          shopt -s nullglob
+          for icon in pkgroot/opt/ghostty/share/icons/hicolor/*/apps/com.mitchellh.ghostty.*; do
+            rel="${icon#pkgroot/opt/ghostty/share/icons/}"
+            mkdir -p "pkgroot/usr/share/icons/$(dirname "${rel}")"
+            ln -s "/opt/ghostty/share/icons/${rel}" "pkgroot/usr/share/icons/${rel}"
+          done
 
           installed_size="$(du -sk pkgroot | cut -f1)"
           mkdir -p pkgroot/DEBIAN
