@@ -330,7 +330,7 @@ jobs:
 
           # Conda's bzip2 provides libbz2.so but not libbzip2.so.
           mkdir -p bzip2-redirect/lib
-          printf 'INPUT(libbz2.so)\n' > bzip2-redirect/lib/libbzip2.so
+          printf 'INPUT(/opt/ghostty/lib/libbz2.so)\n' > bzip2-redirect/lib/libbzip2.so
 
           zig build \
             --search-prefix /opt/ghostty \
